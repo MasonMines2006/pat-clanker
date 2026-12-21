@@ -1,14 +1,23 @@
 /*
  * angle.js — Angle ranking.
  * Four angles; rank them smallest → largest.
- * Most questions draw the angles "lined up" (same flat bottom arm, same corner spot), like the DAT.
- * Difficulty = how many degrees apart neighbouring angles are (and, on hard, random turning).
+ * Like real questions, some angles are nearly the same (a close pair) and others clearly differ,
+ * so the trick is: find the smallest and biggest, then settle the close pair.
+ * Layouts: all lined up (same flat bottom arm), some lined up and some turned, or all turned.
+ * Difficulty = how close the close pairs are, how many there are, and how often angles are turned.
+ *
+ *   sizes, easy:   30°  33°        45°        57°      gaps: close, clear, clear
+ *                   |--|----------|----------|
  */
 (function (P) {
   'use strict';
   const U = P.U;
-  const GAP = { easy: [4, 7], medium: [2, 4], hard: [1, 2] }; // degrees between neighbours
-  const LINED_UP = { easy: 1, medium: 0.8, hard: 0.6 }; // chance the four angles share one baseline
+  // Degrees between neighbouring sizes: a "close" gap (nearly the same) or a "clear" one.
+  const CLOSE = { easy: [3, 5], medium: [2, 3], hard: [1, 2] };
+  const CLEAR = { easy: [8, 14], medium: [5, 9], hard: [3, 6] };
+  const N_CLOSE = { easy: [1, 1], medium: [1, 2], hard: [1, 2] }; // how many of the 3 gaps are close (never all 3)
+  // Chance of each layout: [all lined up, mixed, all turned]
+  const LAYOUT = { easy: [0.7, 0.3, 0], medium: [0.5, 0.3, 0.2], hard: [0.35, 0.35, 0.3] };
   const COLORS = ['#e4572e', '#2e86de', '#17a673', '#b05cd6']; // one per label in the overlay
   const rad = (d) => (d * Math.PI) / 180;
   const S = 150; // panel size
@@ -67,28 +76,41 @@
   const swapAt = (arr, i) => { const c = arr.slice(); [c[i], c[i + 1]] = [c[i + 1], c[i]]; return c; };
 
   P.gen.angle = function (diff) {
-    const [g0, g1] = GAP[diff];
-    // Four increasing sizes, then handed out to labels 1–4 at random.
-    const sizes = [U.rand(25, 120)];
-    for (let i = 1; i < 4; i++) sizes.push(sizes[i - 1] + U.rand(g0, g1));
+    // Gap i sits between the i-th and (i+1)-th smallest angle. Pick which gaps are close.
+    const closeAt = U.shuffle([0, 1, 2]).slice(0, U.randInt(...N_CLOSE[diff]));
+    const gaps = [0, 1, 2].map((i) => (closeAt.includes(i) ? U.rand(...CLOSE[diff]) : U.rand(...CLEAR[diff])));
+    // Four increasing sizes (acute, right or obtuse), then handed out to labels 1–4 at random.
+    const sizes = [U.rand(20, 150 - gaps[0] - gaps[1] - gaps[2])];
+    gaps.forEach((g) => sizes.push(sizes[sizes.length - 1] + g));
     const labels = U.shuffle([1, 2, 3, 4]); // labels[k] = label of the k-th smallest angle
     const byLabel = {};
     labels.forEach((lab, k) => { byLabel[lab] = sizes[k]; });
     const correct = labels.slice();
 
     // Choices = one "centre" order plus its three neighbour swaps. The centre is right only
-    // 1 time in 4, so the shape of the choice list gives nothing away.
-    const centre = Math.random() < 0.25 ? correct : swapAt(correct, U.randInt(0, 2));
+    // 1 time in 4, so the shape of the choice list gives nothing away. Otherwise it swaps a
+    // close pair, so the choices can't all be ruled out by the easy, clearly different angles.
+    const centre = Math.random() < 0.25 ? correct : swapAt(correct, U.pick(closeAt));
     const set = [centre, swapAt(centre, 0), swapAt(centre, 1), swapAt(centre, 2)];
     const asText = (o) => o.join(' – ');
     const others = set.filter((o) => asText(o) !== asText(correct)).map(asText);
     const { choices, answer } = U.choices(asText(correct), others);
 
-    const lined = Math.random() < LINED_UP[diff];
-    const figure = `<div class="row4">${[1, 2, 3, 4].map((l) => panel(lined ? linedUp(byLabel[l]) : free(byLabel[l], diff), l)).join('')}</div>`;
+    // Which angles are drawn turned (with uneven arms) instead of lined up?
+    const roll = Math.random(), [pLined, pMixed] = LAYOUT[diff];
+    let turned = [];
+    if (roll >= pLined + pMixed) turned = [1, 2, 3, 4];
+    else if (roll >= pLined) {
+      // Mixed: turn one angle of a close pair (the trap) and one other angle.
+      const k = U.pick(closeAt), pair = [labels[k], labels[k + 1]];
+      turned = [U.pick(pair), U.pick([1, 2, 3, 4].filter((l) => !pair.includes(l)))];
+    }
+    const draw = (l) => (turned.includes(l) ? free(byLabel[l], diff) : linedUp(byLabel[l]));
+    const figure = `<div class="row4">${[1, 2, 3, 4].map((l) => panel(draw(l), l)).join('')}</div>`;
     const explain = `<p><b>${asText(correct)}</b></p>` +
       `<div class="solo">${overlay(byLabel, correct)}</div>` +
-      `<div class="row4">${correct.map((l) => separate(byLabel[l], l)).join('')}</div>`;
-    return { meta: { byLabel, order: correct }, prompt: 'Smallest to largest?', figure, choices, answer, explain, kind: 'text' };
+      `<div class="row4">${correct.map((l) => separate(byLabel[l], l)).join('')}</div>` +
+      `<p class="tip">Find the smallest and biggest first, then compare the close ones. Ignore arm length.</p>`;
+    return { meta: { byLabel, order: correct, turned }, prompt: 'Smallest to largest?', figure, choices, answer, explain, kind: 'text' };
   };
 })(window.PAT);

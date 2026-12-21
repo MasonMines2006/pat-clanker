@@ -17,6 +17,17 @@ const RUNS = 60;
 let checks = 0;
 
 // ---------- angle: the marked order must be sorted by real size ----------
+// ...and, like real questions, most should mix a close pair with clearly different angles.
+for (const d of DIFFS) {
+  let mixed = 0;
+  for (let r = 0; r < RUNS; r++) {
+    const s = Object.values(P.gen.angle(d).meta.byLabel).sort((a, b) => a - b);
+    const gaps = [s[1] - s[0], s[2] - s[1], s[3] - s[2]];
+    if (Math.max(...gaps) >= 1.4 * Math.min(...gaps)) mixed++; // a clear gap next to a close one
+    assert.ok(s[3] < 180 && s[0] > 0, 'angle out of range');
+  }
+  assert.strictEqual(mixed, RUNS, `${d}: every question should mix a close pair with clear gaps`);
+}
 for (const d of DIFFS) for (let r = 0; r < RUNS; r++) {
   const q = P.gen.angle(d);
   const sorted = [1, 2, 3, 4].sort((a, b) => q.meta.byLabel[a] - q.meta.byLabel[b]).join(' – ');
