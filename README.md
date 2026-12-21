@@ -34,8 +34,11 @@ Every push to `main` runs the tests, then deploys `public/` with GitHub Pages
 | Path | What it is |
 |---|---|
 | `public/index.html` | The page and its styles |
-| `public/js/geom.js` | Shared drawing and 3D helpers |
+| `public/js/geom.js` | Shared helpers: random picks, SVG, line merging |
+| `public/js/vox.js` | 3D objects (cubes and 45° wedges), the 3D picture, top/front/end views |
+| `public/js/shape2d.js` | Flat shapes for keyhole openings, including half-squares |
 | `public/js/<section>.js` | One question generator per section |
 | `public/js/app.js` | Screens, timer, scores |
 | `tests/generators.test.js` | Smoke test for all generators |
+| `tests/correctness.test.js` | Re-solves questions a second way to check every answer |
 | `render.yaml` | Render deploy settings |

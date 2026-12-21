@@ -189,8 +189,9 @@ div.choice{cursor:default}
 .gl{stroke:var(--rule);stroke-width:1}
 .plate{fill:var(--plane)}
 .grid .hole{fill:var(--bg)}
-.rim{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:square;vector-effect:non-scaling-stroke}
-.tfe .vis{stroke:var(--ink);stroke-width:2.2;stroke-linecap:square}
+.grid .hole.q{stroke:var(--bg);stroke-width:.6}
+.rim{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.tfe .vis{stroke:var(--ink);stroke-width:2.2;stroke-linecap:round}
 .tfe .hid{stroke:var(--ink);stroke-width:1.6;stroke-dasharray:5 4}
 .qbox{fill:none;stroke:var(--muted);stroke-dasharray:4 4}
 .qmark{font:700 36px "Hanken Grotesk",sans-serif;fill:var(--muted)}
@@ -208,6 +209,8 @@ div.choice{cursor:default}
 <body>
 <div id="app"><p class="band">Loading…</p></div>
 <script src="js/geom.js"></script>
+<script src="js/shape2d.js"></script>
+<script src="js/vox.js"></script>
 <script src="js/angle.js"></script>
 <script src="js/hole.js"></script>
 <script src="js/cube.js"></script>

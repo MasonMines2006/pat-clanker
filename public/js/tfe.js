@@ -6,8 +6,9 @@
  *      [ TOP ]
  *      [FRONT] [END]      (END = seen from the right-hand side)
  *
- * Wrong answers come from objects one cube different from the real one. Any such object that
- * would ALSO match the two given views makes the question ambiguous, so it is thrown away.
+ * Wrong answers come from objects one cell different from the real one (a cube or a 45° slope
+ * added, removed or turned). Any such object that would ALSO match the two given views makes the
+ * question ambiguous, so it is thrown away.
  */
 (function (P) {
   'use strict';
@@ -19,44 +20,62 @@
 
   function build(diff) {
     const N = diff === 'easy' ? 3 : 4;
-    const obj = U.blockObject(N, diff !== 'easy', diff !== 'easy');
+    // Medium/hard objects often get 45° slopes. The 3-D answer picture looks from front-right-top,
+    // which is (+x, -y, +z) in object terms (see forPreview).
+    const sloped = diff !== 'easy' && Math.random() < (diff === 'hard' ? 0.85 : 0.5);
+    const slope = sloped ? { view: [1, -1, 1], count: diff === 'hard' ? U.randInt(1, 3) : 1 } : null;
+    const obj = U.blockObject(N, diff !== 'easy', diff !== 'easy', slope);
     if (!obj.connected() || obj.count() < N + 2 || obj.count() === N * N * N) return null;
+    if (sloped && !obj.hasSlope()) return null;
     const V = viewsOf(obj);
     const missing = diff === 'easy' ? 'end' : Math.random() < 0.6 ? 'end' : U.pick(['top', 'front']);
     const given = VIEWS.filter((k) => k !== missing);
     if (V[missing].solid.length + V[missing].hidden.length < 5) return null; // too plain to be a question
 
-    // Try every single-cube change.
-    const cands = [];
+    // Try every single-cell change: add or remove a cube, and for sloped objects also
+    // add, remove or turn a slope (any of the 4 directions in the slopes' plane).
+    const alts = [0, 1].concat(slopeFamily(obj));
+    const near = [], far = []; // changes that touch a slope make the trickiest wrong answers
     for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) for (let z = 0; z < N; z++) {
-      const m = obj.clone();
-      m.set(x, y, z, !obj.get(x, y, z));
-      if (!m.count() || !m.connected()) continue;
-      const mv = viewsOf(m);
-      const sameGiven = given.every((k) => mv[k].key === V[k].key);
-      if (mv[missing].key === V[missing].key) continue;
-      if (sameGiven) return null; // another object fits the same two views: ambiguous, start over
-      cands.push(mv[missing]);
+      const cur = obj.get(x, y, z);
+      for (const alt of alts) {
+        if (alt === cur) continue;
+        const m = obj.clone();
+        m.set(x, y, z, alt);
+        if (!m.count() || !m.connected()) continue;
+        if (given.every((k) => U.viewSig(m, k) === V[k].sig)) {
+          // Another object fits both given views. If its missing view differs, the question is ambiguous.
+          if (U.viewSig(m, missing) !== V[missing].sig) return null;
+          continue;
+        }
+        (cur >= 2 || alt >= 2 ? near : far).push(m);
+      }
     }
     const flipped = U.flipLines(V[missing]);
-    const pool = (flipped.key !== V[missing].key ? [flipped] : []).concat(U.shuffle(cands));
     const seen = new Set([V[missing].key]), wrong = [];
-    for (const c of pool) {
-      if (seen.has(c.key)) continue;
-      seen.add(c.key);
-      wrong.push(c);
+    if (!seen.has(flipped.key)) { seen.add(flipped.key); wrong.push(flipped); }
+    for (const m of U.shuffle(near).concat(U.shuffle(far))) {
       if (wrong.length === 3) break;
+      const L = U.orthoLines(m, missing);
+      if (seen.has(L.key)) continue;
+      seen.add(L.key);
+      wrong.push(L);
     }
     if (wrong.length < 3) return null;
     return { obj, V, missing, given, wrong, N };
   }
 
-  // Rotate 90° about the vertical so the isometric preview shows front, top and right side.
-  function forPreview(v) {
-    const r = new U.Vox(v.Y, v.X, v.Z);
-    v.each((x, y, z) => r.set(v.Y - 1 - y, x, z, 1));
-    return r;
+  // The 4 slope codes that lie in the same plane as the object's slopes (none if it has no slopes).
+  function slopeFamily(obj) {
+    let code = 0;
+    obj.each((x, y, z, c) => { if (c >= 2) code = c; });
+    if (!code) return [];
+    const flat = U.NORMALS[code - 2].indexOf(0); // the axis the slopes run along
+    return U.NORMALS.map((n, i) => (n[flat] === 0 ? 2 + i : 0)).filter(Boolean);
   }
+
+  // Turn 90° about the vertical so the isometric preview shows front, top and right side.
+  const forPreview = (v) => U.turnVox(v, [[0, -1, 0], [1, 0, 0], [0, 0, 1]]);
 
   // reveal = also draw the missing view, on a highlighted background (used in the answer)
   function layout(b, s, reveal) {
@@ -83,7 +102,8 @@
     const s = 26;
     const { choices, answer } = U.choices(single(b.V[b.missing], s), b.wrong.map((L) => single(L, s)));
     const explain = `<div class="split"><div class="solo sm">${U.isoSvg(forPreview(b.obj), { mode: 'merged', unit: 26 })}</div><div class="solo">${layout(b, 22, true)}</div></div>` +
-      `<p class="tip">Front and top share width. Front and end share height.${b.missing === 'end' ? ' The end view shows the front on its left.' : ''}</p>`;
+      `<p class="tip">Front and top share width. Front and end share height.${b.missing === 'end' ? ' The end view shows the front on its left.' : ''}` +
+      `${b.obj.hasSlope() ? ' A slope is a diagonal in one view and a rectangle in the others.' : ''}</p>`;
     return {
       prompt: `Find the missing <b>${NAME[b.missing]}</b> view. Dashed = hidden edge.`,
       figure: `<div class="solo">${layout(b, 26)}</div>`,

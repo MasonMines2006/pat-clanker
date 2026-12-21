@@ -7,7 +7,7 @@ const assert = require('assert');
 
 const ctx = { window: {}, console, Math, Set, Map, Array, Uint8Array, Object, Number, String, JSON, Error };
 vm.createContext(ctx);
-for (const f of ['geom', 'angle', 'hole', 'cube', 'keyhole', 'tfe', 'fold']) {
+for (const f of ['geom', 'shape2d', 'vox', 'angle', 'hole', 'cube', 'keyhole', 'tfe', 'fold']) {
   vm.runInContext(fs.readFileSync(__dirname + '/../public/js/' + f + '.js', 'utf8'), ctx, { filename: f });
 }
 const P = ctx.window.PAT;
@@ -65,30 +65,55 @@ for (const d of DIFFS) for (let r = 0; r < RUNS; r++) {
 }
 
 // ---------- keyhole: correct = a real silhouette; wrong ones match none, in any turn ----------
+// Written separately from the app. A flat shape = the list of quarter-centres it covers
+// (×6 so they are whole numbers). A silhouette is found by walking along each line of sight.
+const QPTS = [[3, 1], [5, 3], [3, 5], [1, 3]]; // centres of the S, E, N, W quarters of a 6×6 square
+function insideObj(o, p) {
+  const c = p.map(Math.floor), code = o.get(c[0], c[1], c[2]);
+  if (!code) return false;
+  if (code === 1) return true;
+  const n = U.NORMALS[code - 2]; // a wedge keeps the half away from its slope direction
+  return n[0] * (p[0] - c[0] - 0.5) + n[1] * (p[1] - c[1] - 0.5) + n[2] * (p[2] - c[2] - 0.5) < 0;
+}
 function silhouettes(o) {
-  const N = o.X, grid = (f) => U.range(N).map((u) => U.range(N).map((w) => f(u, w)));
-  const any = (f) => U.range(N).some(f);
-  return [
-    grid((x, z) => any((y) => o.get(x, y, z))), // front
-    grid((y, z) => any((x) => o.get(x, y, z))), // side
-    grid((x, y) => any((z) => o.get(x, y, z))), // top
-  ];
+  const N = o.X;
+  const looks = [(a, b, t) => [a, t, b], (a, b, t) => [t, a, b], (a, b, t) => [a, b, t]]; // front, side, top
+  return looks.map((at) => {
+    const out = [];
+    for (let u = 0; u < N; u++) for (let w = 0; w < N; w++) for (const [qx, qy] of QPTS) {
+      let hit = false;
+      for (let t = 0.025; t < N && !hit; t += 0.05) hit = insideObj(o, at(u + qx / 6, w + qy / 6, t));
+      if (hit) out.push([6 * u + qx, 6 * w + qy]);
+    }
+    return out;
+  });
 }
-function turns(g) { // 4 rotations x 2 mirror images, written independently of the app's version
-  const rot = (h) => h[0].map((_, j) => h.map((row) => row[j]).reverse());
-  const out = []; let h = g;
-  for (let i = 0; i < 4; i++) { out.push(h, h.slice().reverse()); h = rot(h); }
-  return out.map((t) => JSON.stringify(t));
+function maskPts(g) {
+  const out = [];
+  g.forEach((col, u) => col.forEach((m, w) => QPTS.forEach(([qx, qy], q) => { if ((m >> q) & 1) out.push([6 * u + qx, 6 * w + qy]); })));
+  return out;
 }
+function turns(list, N) { // 4 rotations × 2 mirror images of a point list
+  const S = 6 * N, out = [];
+  let p = list;
+  for (let i = 0; i < 4; i++) {
+    out.push(p, p.map(([x, y]) => [S - x, y]));
+    p = p.map(([x, y]) => [y, S - x]);
+  }
+  return out.map((q) => q.map(String).sort().join(';'));
+}
+let slopedKeyholes = 0;
 for (const d of DIFFS) for (let r = 0; r < RUNS; r++) {
   const q = P.gen.keyhole(d);
-  const sils = silhouettes(q.meta.obj);
-  const all = new Set(sils.flatMap(turns));
-  assert.ok(all.has(JSON.stringify(q.meta.correct)), 'keyhole answer is not a silhouette');
-  for (const w of q.meta.wrong) for (const t of turns(w)) assert.ok(!all.has(t), 'a wrong keyhole also fits');
+  const N = q.meta.obj.X;
+  const all = new Set(silhouettes(q.meta.obj).flatMap((s) => turns(s, N)));
+  assert.ok(all.has(turns(maskPts(q.meta.correct), N)[0]), 'keyhole answer is not a silhouette');
+  for (const w of q.meta.wrong) for (const t of turns(maskPts(w), N)) assert.ok(!all.has(t), 'a wrong keyhole also fits');
   assert.ok(q.meta.obj.connected(), 'keyhole object is in pieces');
+  if (q.meta.obj.hasSlope()) slopedKeyholes++;
   checks++;
 }
+assert.ok(slopedKeyholes > RUNS / 2, 'medium/hard keyholes should often have slopes');
 
 // ---------- top/front/end: hand-checked object, then generated ones ----------
 {
@@ -103,6 +128,37 @@ for (const d of DIFFS) for (let r = 0; r < RUNS; r++) {
   assert.ok(top.solid.length > 4, 'top view should draw the notch edges as solid');
   const end = U.orthoLines(v, 'end');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(end.hidden)), [], 'end view: notch is at the back-top, visible from the right');
+  checks++;
+}
+{
+  // A cube with a wedge on top: its top-right edge bevelled at 45° (slope faces right and up).
+  const J = (x) => JSON.parse(JSON.stringify(x));
+  const v = new U.Vox(1, 1, 2);
+  v.set(0, 0, 0, 1);
+  v.set(0, 0, 1, U.wedgeCode([1, 0, 1]));
+  const front = U.orthoLines(v, 'front');
+  assert.deepStrictEqual(J(front.solid), [[0, 0, 0, 2], [0, 0, 1, 0], [0, 2, 1, 1], [1, 0, 1, 1]], 'front: the bevel is one diagonal');
+  assert.deepStrictEqual(J(front.sil), [[15, 9]], 'front outline: full square, then the lower-left half');
+  const top = U.orthoLines(v, 'top');
+  assert.deepStrictEqual(J(top.solid), [[0, 0, 0, 1], [0, 0, 1, 0], [0, 1, 1, 1], [1, 0, 1, 1]], 'top: the slope fills the square, no inner line');
+  const end = U.orthoLines(v, 'end');
+  assert.deepStrictEqual(J(end.solid), [[0, 0, 0, 2], [0, 0, 1, 0], [0, 1, 1, 1], [0, 2, 1, 2], [1, 0, 1, 2]], 'end: the slope is a rectangle above a line');
+  assert.deepStrictEqual(J(end.hidden), [], 'end: nothing hidden');
+  assert.ok(U.isoSvg(v).includes('color-mix'), '3-D picture should shade the sloped face');
+  // Same, but bevelled on the top-LEFT: from the right side the face is flat and the slope is hidden.
+  const w = new U.Vox(1, 1, 2);
+  w.set(0, 0, 0, 1);
+  w.set(0, 0, 1, U.wedgeCode([-1, 0, 1]));
+  const wend = U.orthoLines(w, 'end');
+  assert.deepStrictEqual(J(wend.hidden), [[0, 1, 1, 1]], 'end: the far-side slope shows as one dashed line');
+  assert.deepStrictEqual(J(wend.solid), [[0, 0, 0, 2], [0, 0, 1, 0], [0, 2, 1, 2], [1, 0, 1, 2]], 'end: plain outline');
+  // A wedge only joins a neighbour through a real face, never through its sloped side.
+  const x = new U.Vox(2, 1, 1);
+  x.set(0, 0, 0, U.wedgeCode([1, 0, 1])); // slope faces the cube on its right: they meet along an edge only
+  x.set(1, 0, 0, 1);
+  assert.ok(!x.connected(), 'a slope facing a cube does not join it');
+  x.set(0, 0, 0, U.wedgeCode([-1, 0, 1])); // now its flat side faces the cube
+  assert.ok(x.connected(), 'a flat side joins the cube');
   checks++;
 }
 for (const d of DIFFS) for (let r = 0; r < RUNS / 3; r++) {
