@@ -1,0 +1,22 @@
+# Render Blueprint: tells Render how to deploy this repo.
+# It's a static site: plain HTML + JS files, no server code.
+services:
+  - type: web
+    runtime: static          # static site (no server process)
+    name: pat-clanker
+    # Run the generator tests before publishing. If they fail, the deploy stops
+    # and the old version stays live.
+    buildCommand: npm test
+    staticPublishPath: ./public   # only this folder goes online
+    headers:
+      # JS file names never change, so tell browsers to re-check them.
+      # Without this, visitors could keep an old copy after you deploy a fix.
+      - path: /js/*
+        name: Cache-Control
+        value: no-cache
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: sameorigin

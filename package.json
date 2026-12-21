@@ -1,0 +1,10 @@
+{
+  "name": "pat-clanker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DAT Perceptual Ability Test practice with generated questions.",
+  "scripts": {
+    "test": "node tests/generators.test.js && node tests/correctness.test.js",
+    "start": "python3 -m http.server 8000 --directory public"
+  }
+}
