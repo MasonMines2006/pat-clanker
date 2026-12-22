@@ -210,6 +210,16 @@ div.choice{cursor:default}
 .pk{fill:var(--ink)}
 .pg{fill:var(--muted);opacity:.7}
 .pl{fill:none;stroke:var(--ink);stroke-width:2.4;vector-effect:non-scaling-stroke}
+/* Pattern folding solids and nets: plain faces are paper, shaded faces grey or black.
+   The --fold-* copies are taken at the root, so the right-answer highlight (which swaps --paper and
+   --ink inside the card) can't flip these colours in a dark theme. The drawing gets its own backing. */
+:root{--fold-plain:var(--paper);--fold-ink:var(--ink);--fold-bg:var(--bg)}
+.sf{fill:var(--fold-plain);stroke:var(--fold-ink);stroke-width:2;stroke-linejoin:round}
+.sf.sg{fill:color-mix(in srgb,var(--fold-ink) 42%,var(--fold-plain))}
+.sf.sk{fill:var(--fold-ink)}
+.se{stroke:var(--fold-plain);stroke-width:1.5;stroke-linecap:round}
+.choice.right .solid3{background:var(--fold-bg);border-radius:6px}
+.fig .fn{font:700 13px "Hanken Grotesk",sans-serif;fill:var(--fold-ink);text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:var(--fold-plain);stroke-width:3px}
 /* figures inside the highlighted right answer: always dark lines on light, tinted by the accent */
 :root[data-scheme=exam] .choice.right .fig{--fx:#fff;--fy:#fff;--plane:#fff;--flap:#fff}
 .choice.right .fig{--paper:#fff;--fz:#fff;--fx:color-mix(in srgb,var(--acc) 35%,#fff);--fy:color-mix(in srgb,var(--acc) 60%,#777);--ink:#111;--plane:color-mix(in srgb,var(--acc) 65%,#fff);--bg:#fff;--muted:#555;--rule:#bbb;--flap:#e8e8e8}
@@ -226,6 +236,7 @@ div.choice{cursor:default}
 <script src="js/cube.js"></script>
 <script src="js/keyhole.js"></script>
 <script src="js/tfe.js"></script>
+<script src="js/solid.js"></script>
 <script src="js/fold.js"></script>
 <script src="js/app.js"></script>
 </body>

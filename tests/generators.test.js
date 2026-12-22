@@ -5,7 +5,7 @@ const fs = require('fs');
 const vm = require('vm');
 const ctx = { window: {}, console, Math, Set, Map, Array, Uint8Array, Object, Number, String, JSON, Error };
 vm.createContext(ctx);
-for (const f of ['geom', 'shape2d', 'vox', 'angle', 'hole', 'cube', 'keyhole', 'tfe', 'fold']) {
+for (const f of ['geom', 'shape2d', 'vox', 'angle', 'hole', 'cube', 'keyhole', 'tfe', 'solid', 'fold']) {
   vm.runInContext(fs.readFileSync(__dirname + '/../public/js/' + f + '.js', 'utf8'), ctx, { filename: f });
 }
 const P = ctx.window.PAT;

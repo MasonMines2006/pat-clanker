@@ -1,228 +1,171 @@
 /*
- * fold.js — Pattern folding (cube nets).
- * A flat pattern of 6 squares folds into a cube; the printed side ends up outside.
- * Pick the cube that could be made from it.
+ * fold.js — Pattern folding.
+ * A flat pattern folds into a solid, printed side out. Pick the figure it makes.
  *
- * Each square gets a 3-D "frame": U (its net-right direction), V (its net-up direction) and
- * N (its outward normal). Folding across an edge rotates the neighbour's frame 90° about that edge.
- * A cube shown in the answers is the folded cube turned by one of the 24 rotations.
+ * Solids come from solid.js: boxes, prisms (3, 4, 5, 6-sided ends, plus L, T, U and step shapes),
+ * pyramids, cut-off pyramids and slanted boxes. Some faces are black or grey, like the exam.
+ *
+ * Every answer is drawn from its own angle, so you have to turn it in your head. A wrong answer
+ * is checked against every way the real solid can turn: if any turn shows the same faces with
+ * the same shading, it's thrown away (it would be right too).
  */
 (function (P) {
   'use strict';
-  const U = P.U;
+  const U = P.U, S = P.solid;
 
-  // --- tiny integer vector helpers ---
-  const neg = (a) => a.map((v) => -v);
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const vk = (a) => a.join(',');
-  const mul = (R, a) => R.map((row) => row[0] * a[0] + row[1] * a[1] + row[2] * a[2]);
+  const rect = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
+  const scaled = (poly, k) => poly.map(([x, y]) => [x * k, y * k]);
+  const hexagon = U.range(6).map((i) => [0.8 * Math.cos((i * Math.PI) / 3), 0.8 * Math.sin((i * Math.PI) / 3)]);
 
-  // All 24 ways to turn a cube = signed permutation matrices with determinant +1.
-  const ROTS = (() => {
-    const perms = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
-    const out = [];
-    for (const p of perms) for (let s = 0; s < 8; s++) {
-      const R = [0, 1, 2].map((i) => { const row = [0, 0, 0]; row[p[i]] = s & (1 << i) ? -1 : 1; return row; });
-      const det = R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
-      if (det === 1) out.push(R);
-    }
-    return out;
-  })();
-
-  // --- face patterns, drawn in a unit square with v pointing UP ---
-  // sym = quarter-turns that leave the pattern looking the same.
-  const PATS = {
-    blank: { sym: [0, 1, 2, 3], d: '' },
-    solid: { sym: [0, 1, 2, 3], d: '<rect width="1" height="1" class="pk"/>' },
-    gray: { sym: [0, 1, 2, 3], d: '<rect width="1" height="1" class="pg"/>' },
-    dot: { sym: [0, 1, 2, 3], d: '<circle cx=".5" cy=".5" r=".17" class="pk"/>' },
-    ring: { sym: [0, 1, 2, 3], d: '<circle cx=".5" cy=".5" r=".28" class="pl"/>' },
-    cross: { sym: [0, 1, 2, 3], d: '<path d="M.14 .14L.86 .86M.14 .86L.86 .14" class="pl"/>' },
-    plus: { sym: [0, 1, 2, 3], d: '<path d="M.5 .14V.86M.14 .5H.86" class="pl"/>' },
-    stripe: { sym: [0, 2], d: '<rect y=".37" width="1" height=".26" class="pk"/>' },
-    diag: { sym: [0, 2], d: '<path d="M0 0L1 1" class="pl"/>' },
-    tri: { sym: [0], d: '<path d="M0 0H1L0 1Z" class="pk"/>' },
-    corner: { sym: [0], d: '<circle cx=".26" cy=".74" r=".13" class="pk"/>' },
-    arrow: { sym: [0], d: '<path d="M.5 .88L.82 .5H.62V.12H.38V.5H.18Z" class="pk"/>' },
-    half: { sym: [0], d: '<rect width=".5" height="1" class="pg"/>' },
-  };
-  const FULL = ['blank', 'solid', 'gray', 'dot', 'ring', 'cross', 'plus'];
-  const DIR = ['stripe', 'diag', 'tri', 'corner', 'arrow', 'half'];
-
-  // Fold a 6-square net. Returns one frame per square, or null if it does not make a cube.
-  function foldNet(cells) {
-    const idx = new Map(cells.map((c, i) => [vk(c), i]));
-    const frames = new Array(cells.length);
-    const link = new Array(cells.length); // link[j] = [parent index, step from parent] (the hinge used)
-    frames[0] = { U: [1, 0, 0], V: [0, 1, 0], N: [0, 0, 1] };
-    const queue = [0];
-    while (queue.length) {
-      const i = queue.shift(), f = frames[i], [cu, cv] = cells[i];
-      const steps = [
-        [[1, 0], () => ({ U: neg(f.N), V: f.V, N: f.U })], // neighbour to the right folds down
-        [[-1, 0], () => ({ U: f.N, V: f.V, N: neg(f.U) })],
-        [[0, 1], () => ({ U: f.U, V: neg(f.N), N: f.V })],
-        [[0, -1], () => ({ U: f.U, V: f.N, N: neg(f.V) })],
-      ];
-      for (const [d, make] of steps) {
-        const j = idx.get(vk([cu + d[0], cv + d[1]]));
-        if (j === undefined || frames[j]) continue;
-        frames[j] = make();
-        link[j] = [i, d];
-        queue.push(j);
-      }
-    }
-    return new Set(frames.map((f) => vk(f.N))).size === 6 ? { frames, link } : null;
-  }
-  function randomNet() {
-    for (;;) {
-      const cells = [[0, 0]], has = new Set(['0,0']);
-      while (cells.length < 6) {
-        const c = U.pick(cells), d = U.pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
-        const n = [c[0] + d[0], c[1] + d[1]];
-        if (!has.has(vk(n))) { has.add(vk(n)); cells.push(n); }
-      }
-      const f = foldNet(cells);
-      if (f) return { cells, frames: f.frames, link: f.link };
-    }
-  }
-
-  // ---- boxes: same folding, but faces are rectangles ----
-  // dims = box size along x, y, z (in the folded frame). A face's width runs along its U axis,
-  // its height along its V axis, so its size is just dims read along those axes.
-  const along = (dims, axis) => Math.abs(axis[0]) * dims[0] + Math.abs(axis[1]) * dims[1] + Math.abs(axis[2]) * dims[2];
-  // Lay the rectangles out flat: each face sits against the edge of the face it hinges on.
-  // Returns null if two rectangles would overlap (that pattern can't be cut from one sheet).
-  function layoutNet(net, dims) {
-    const rects = new Array(net.cells.length);
-    const size = (i) => [along(dims, net.frames[i].U), along(dims, cross(net.frames[i].N, net.frames[i].U))];
-    rects[0] = { x: 0, y: 0, w: size(0)[0], h: size(0)[1] };
-    const order = [0];
-    for (let k = 0; k < order.length; k++) {
-      net.link.forEach((l, j) => {
-        if (!l || l[0] !== order[k]) return;
-        const p = rects[l[0]], [w, h] = size(j), [du, dv] = l[1];
-        const x = du > 0 ? p.x + p.w : du < 0 ? p.x - w : p.x;
-        const y = dv > 0 ? p.y + p.h : dv < 0 ? p.y - h : p.y;
-        rects[j] = { x, y, w, h };
-        order.push(j);
-      });
-    }
-    const E = 1e-6;
-    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
-      const a = rects[i], b = rects[j];
-      if (a.x < b.x + b.w - E && b.x < a.x + a.w - E && a.y < b.y + b.h - E && b.y < a.y + a.h - E) return null;
-    }
-    return rects;
-  }
-
-  // Describe what a turned cube shows on its +x, +y, +z faces, ignoring pattern symmetry.
-  function canonU(pid, Uv, N) {
-    const V = cross(N, Uv);
-    const turns = [Uv, V, neg(Uv), neg(V)];
-    return PATS[pid].sym.map((k) => vk(turns[k])).sort()[0];
-  }
-  const descr = (view) => view.map((f) => f.pid + ':' + canonU(f.pid, f.U, f.N)).join('|');
-  function viewOf(faces, R) {
-    const turned = faces.map((f) => ({ pid: f.pid, U: mul(R, f.U), N: mul(R, f.N) }));
-    return { turned, view: [0, 1, 2].map((a) => turned.find((f) => f.N[a] === 1)) };
-  }
-
-  // --- drawing ---
-  // Affine map from the unit square (v up) onto a parallelogram: SVG matrix(a b c d e f).
-  const mat = (P0, PU, PV) => `matrix(${[PU[0], PU[1], PV[0], PV[1], P0[0], P0[1]].map(U.r2).join(' ')})`;
-  const SLOT = ['var(--fx)', 'var(--fy)', 'var(--fz)'];
-  // Draw a box (dims = its size after turning) showing its +x, +y, +z faces.
-  function boxSvg(view, dims, u) {
-    let body = '';
-    view.forEach((f, a) => {
-      const N = f.N, V = cross(N, f.U);
-      const lu = along(dims, f.U), lv = along(dims, V);
-      const c = dims.map((d, k) => d / 2 + (N[k] * d) / 2); // centre of this face
-      const at = (s, t) => c.map((ck, k) => ck + (s - 0.5) * lu * f.U[k] + (t - 0.5) * lv * V[k]);
-      const quad = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)].map((q) => U.isoPt(q, u));
-      body += `<polygon points="${U.pts(quad)}" fill="${SLOT[a]}" class="cf"/>`;
-      body += `<g transform="${mat(U.isoPt(at(0, 0), u), U.isoPt(f.U.map((x) => x * lu), u), U.isoPt(V.map((x) => x * lv), u))}">${PATS[f.pid].d}</g>`;
-      body += `<polygon points="${U.pts(quad)}" class="ce"/>`;
-    });
-    // fit the view box around the 8 corners
-    const corners = [];
-    for (let i = 0; i < 8; i++) corners.push(U.isoPt([i & 1 ? dims[0] : 0, i & 2 ? dims[1] : 0, i & 4 ? dims[2] : 0], u));
-    const xs = corners.map((q) => q[0]), ys = corners.map((q) => q[1]);
-    const x0 = Math.min(...xs) - 4, y0 = Math.min(...ys) - 4;
-    return U.svg([x0, y0, Math.max(...xs) - x0 + 4, Math.max(...ys) - y0 + 4], body, 'cube3');
-  }
-  function netSvg(rects, faces, s) {
-    const x0 = Math.min(...rects.map((r) => r.x)), y1 = Math.max(...rects.map((r) => r.y + r.h));
-    const W = Math.max(...rects.map((r) => r.x + r.w)) - x0, H = y1 - Math.min(...rects.map((r) => r.y));
-    const m = 6;
-    let body = '';
-    rects.forEach((r, i) => {
-      const x = m + (r.x - x0) * s, y = m + (y1 - r.y - r.h) * s, w = r.w * s, h = r.h * s; // flip: v points up
-      body += `<rect x="${U.r2(x)}" y="${U.r2(y)}" width="${U.r2(w)}" height="${U.r2(h)}" class="nf"/>`;
-      body += `<g transform="matrix(${U.r2(w)} 0 0 ${U.r2(-h)} ${U.r2(x)} ${U.r2(y + h)})">${PATS[faces[i].pid].d}</g>`;
-      body += `<rect x="${U.r2(x)}" y="${U.r2(y)}" width="${U.r2(w)}" height="${U.r2(h)}" class="ne"/>`;
-    });
-    return U.svg([0, 0, W * s + 2 * m, H * s + 2 * m], body, 'net');
-  }
-  // Small face picture for the explanation, drawn 40px wide so line widths match the other drawings.
-  const icon = (pid) => U.svg([-2, -2, 44, 44], `<rect width="40" height="40" class="nf"/><g transform="matrix(40 0 0 -40 0 40)">${PATS[pid].d}</g><rect width="40" height="40" class="ne"/>`, 'icon');
-
-  // Box shapes per difficulty. [1,1,1] is a cube.
+  // name: [kind (picks the tip in the explanation), how to make it]
   const SHAPES = {
-    easy: [[1, 1, 1]],
-    medium: [[1, 1, 1], [1, 1, 2], [2, 2, 1]],
-    hard: [[1, 1, 2], [2, 2, 1], [1, 2, 3], [1, 2, 2], [2, 3, 3]],
+    cube: ['prism', () => S.prism(rect(1, 1), 1)],
+    box: ['prism', () => S.prism(rect(1, 1.8), 1.2)],
+    tri: ['prism', () => S.prism([[0, 0], [1.3, 0], [0, 1.3]], U.pick([1.3, 1.9]))],
+    wedge: ['prism', () => S.prism([[0, 0], [1.5, 0], [0.75, 1.1]], U.pick([1.2, 1.8]))],
+    trap: ['prism', () => S.prism([[0, 0], [2, 0], [1.5, 1], [0.5, 1]], 1.3)],
+    house: ['prism', () => S.prism([[0, 0], [1.2, 0], [1.2, 0.9], [0.6, 1.5], [0, 0.9]], 1.5)],
+    hex: ['prism', () => S.prism(hexagon, 1.4)],
+    slant: ['prism', () => S.slantPrism(rect(1.3, 1.3), 0.9, 0.6)],
+    L: ['prism', () => S.prism(scaled([[0, 0], [2, 0], [2, 1], [1, 1], [1, 2], [0, 2]], 0.9), 0.9)],
+    T: ['prism', () => S.prism(scaled([[0, 0], [3, 0], [3, 1], [2, 1], [2, 2], [1, 2], [1, 1], [0, 1]], 0.75), 0.9)],
+    U: ['prism', () => S.prism(scaled([[0, 0], [3, 0], [3, 2], [2, 2], [2, 1], [1, 1], [1, 2], [0, 2]], 0.75), 0.9)],
+    step: ['prism', () => S.prism(scaled([[0, 0], [3, 0], [3, 1], [2, 1], [2, 2], [1, 2], [1, 3], [0, 3]], 0.7), 0.9)],
+    pyr4: ['pyramid', () => S.pyramid(rect(1.5, 1.5), 1.4, [0.75, 0.75])],
+    pyr3: ['pyramid', () => S.pyramid([[0, 0], [1.7, 0], [0.85, 1.4]], 1.4, [0.85, 0.5])],
+    frust: ['frustum', () => S.frustum(rect(1.7, 1.7), 1, 0.5)],
   };
-  function build(diff) {
-    const net = randomNet();
-    const dims = U.shuffle(U.pick(SHAPES[diff]));
-    const rects = layoutNet(net, dims);
-    if (!rects) return null;
-    const nDir = { easy: 0, medium: 2, hard: 4 }[diff];
-    const pids = U.shuffle(U.shuffle(FULL).slice(0, 6 - nDir).concat(U.shuffle(DIR).slice(0, nDir)));
-    const faces = net.frames.map((f, i) => ({ pid: pids[i], U: f.U, N: f.N }));
-    const valid = new Set(ROTS.map((R) => descr(viewOf(faces, R).view)));
-    const pickR = U.pick(ROTS);
-    const { turned, view } = viewOf(faces, pickR);
-    // Wrong cubes: small edits to the right one, kept only if NO rotation of the real cube shows them.
-    const wrong = [], seen = new Set([descr(view)]);
-    for (let t = 0; t < 300 && wrong.length < 3; t++) {
-      const v = view.map((f) => ({ pid: f.pid, U: f.U, N: f.N }));
-      const op = U.randInt(0, 3), a = U.randInt(0, 2), bIdx = (a + U.randInt(1, 2)) % 3;
-      if (op === 0) { const V = cross(v[a].N, v[a].U); v[a] = { ...v[a], U: Math.random() < 0.5 ? V : neg(v[a].U) }; } // turn one face
-      if (op === 1) { const pa = v[a].pid; v[a] = { ...v[a], pid: v[bIdx].pid }; v[bIdx] = { ...v[bIdx], pid: pa }; } // swap two faces
-      if (op === 2) { const opp = turned.find((f) => f.N[a] === -1); v[a] = { ...v[a], pid: opp.pid }; } // show the opposite face
-      if (op === 3) { const hid = U.pick(turned.filter((f) => f.N.some((n) => n === -1) && f.N[a] !== -1)); v[a] = { ...v[a], pid: hid.pid }; }
-      const d = descr(v);
-      if (valid.has(d) || seen.has(d)) continue;
-      seen.add(d);
-      wrong.push(v);
+  // Which solids each level uses. Cubes and boxes only show up on easy.
+  const MIX = {
+    easy: ['cube', 'box', 'tri', 'wedge', 'trap', 'house', 'pyr4'],
+    medium: ['wedge', 'trap', 'house', 'hex', 'slant', 'L', 'pyr4', 'pyr3', 'frust'],
+    hard: ['hex', 'slant', 'L', 'T', 'U', 'step', 'house', 'frust'],
+  };
+  // How many faces are [black, grey].
+  const SHADES = { easy: () => [1, 1], medium: () => [U.pick([1, 2]), 1], hard: () => [2, U.pick([1, 2])] };
+  // Ways to make a wrong answer (a repeat = more likely):
+  //   far    = move a shaded face to a face it doesn't touch
+  //   slide  = move a shaded face onto a face next to it
+  //   swap   = black and grey trade places
+  //   mirror = the mirror image of the right answer
+  const EDITS = {
+    easy: ['far', 'far', 'slide', 'swap'],
+    medium: ['slide', 'slide', 'swap', 'mirror', 'far'],
+    hard: ['slide', 'mirror', 'mirror', 'swap'],
+  };
+  // Chance that one wrong answer has the right shading but the wrong proportions.
+  const STRETCH = { easy: 0, medium: 0.3, hard: 0.5 };
+  const TIP = {
+    prism: 'The two end faces are opposite. The sides wrap around between them.',
+    pyramid: 'Every triangle meets at the tip. The base touches them all.',
+    frustum: 'The big and small ends are opposite. Each side joins both.',
+  };
+
+  // shade[f] = 'w' (plain), 'g' (grey) or 'k' (black). Keep at least 2 faces plain.
+  function shadeFaces(n, diff) {
+    const [k, g0] = SHADES[diff]();
+    const g = Math.min(g0, Math.max(0, n - 2 - k));
+    const order = U.shuffle(U.range(n)), s = new Array(n).fill('w');
+    order.slice(0, k).forEach((f) => { s[f] = 'k'; });
+    order.slice(k, k + g).forEach((f) => { s[f] = 'g'; });
+    return s;
+  }
+  // Carry shading along a face map (map[f] = the place face f moves to). Returns a new array.
+  function moved(s, map) {
+    const t = new Array(s.length);
+    map.forEach((g, f) => { t[g] = s[f]; });
+    return t;
+  }
+  // One name for a shading and all its turned copies (the smallest of their spellings).
+  const nameOf = (s, turns) => turns.map((m) => moved(s, m).join('')).sort()[0];
+  // Could the real solid, turned some way, show exactly the faces this view shows?
+  const canShow = (shade, turns, view, s2) =>
+    turns.some((m) => { const t = moved(shade, m); return view.faces.every((F) => F.area === 0 || t[F.fi] === s2[F.fi]); });
+
+  // A changed copy of the shading (see EDITS), or null if that change isn't possible here.
+  function edit(shade, how, nbr, mirrors) {
+    const s = shade.slice(), all = U.range(s.length);
+    const marked = all.filter((f) => s[f] !== 'w');
+    if (how === 'far' || how === 'slide') {
+      const f = U.pick(marked), touching = nbr[f].map((e) => e.g);
+      const g = U.pick(all.filter((x) => s[x] === 'w' && touching.includes(x) === (how === 'slide')));
+      if (g === undefined) return null;
+      s[g] = s[f];
+      s[f] = 'w';
+      return s;
     }
-    if (wrong.length < 3) return null;
-    const shown = mul(pickR, dims).map(Math.abs); // box size after turning
-    return { net, faces, view, wrong, rects, dims, shown };
+    if (how === 'swap') {
+      const k = U.pick(marked.filter((x) => s[x] === 'k')), g = U.pick(marked.filter((x) => s[x] === 'g'));
+      if (k === undefined || g === undefined) return null;
+      s[k] = 'g';
+      s[g] = 'k';
+      return s;
+    }
+    return mirrors.length ? moved(shade, U.pick(mirrors)) : null;
+  }
+
+  // A random way to show the solid: one of the 24 square turns, seen from above at a slightly
+  // random angle. It must show at least one shaded face, or there's nothing to check, and enough
+  // faces (2, or 3 for solids with 6+ faces): a view of just one face fits almost anything, so it
+  // would give the right answer away.
+  function pose(solid, shade) {
+    const need = solid.F.length >= 6 ? 3 : 2;
+    for (let t = 0; t < 60; t++) {
+      const v = S.look(solid, U.pick(S.ROTS), [U.rand(0.55, 1.25), U.rand(0.55, 1.25), U.rand(0.7, 1.3)]);
+      const shows = v.faces.filter((F) => F.area > 0);
+      if (v.ok && shows.length >= need && shows.some((F) => shade[F.fi] !== 'w')) return v;
+    }
+    return null;
+  }
+
+  function build(diff) {
+    const [kind, make] = SHAPES[U.pick(MIX[diff])];
+    const solid = make();
+    const net = S.unfold(solid);
+    if (!net) return null;
+    const nbr = S.neighbours(solid), turns = S.symmetries(solid, false), mirrors = S.symmetries(solid, true);
+    const shade = shadeFaces(solid.F.length, diff);
+    const view = pose(solid, shade);
+    if (!view) return null;
+    const right = { solid, shade, view };
+    const wrong = [], names = new Set([nameOf(shade, turns)]);
+    let stretched = false;
+    if (Math.random() < STRETCH[diff]) {
+      const st = S.stretch(solid, U.pick([0.55, 1.7]));
+      const v = pose(st, shade);
+      if (v) { wrong.push({ solid: st, shade, view: v }); stretched = true; }
+    }
+    for (let t = 0; t < 200 && wrong.length < 3; t++) {
+      const s2 = edit(shade, U.pick(EDITS[diff]), nbr, mirrors);
+      if (!s2) continue;
+      const nm = nameOf(s2, turns);
+      if (names.has(nm)) continue; // same as the right answer, or another wrong one, just turned
+      const v = pose(solid, s2);
+      if (!v || canShow(shade, turns, v, s2)) continue; // from this angle it could be the real solid
+      names.add(nm);
+      wrong.push({ solid, shade: s2, view: v });
+    }
+    return wrong.length === 3 ? { kind, solid, net, shade, right, wrong, stretched } : null;
   }
 
   P.gen.fold = function (diff) {
     const b = U.retry(() => build(diff));
-    const u = 46 / Math.max(1, Math.max(...b.dims) * 0.7); // keep long boxes a similar size to cubes
-    const { choices, answer } = U.choices(boxSvg(b.view, b.shown, u), b.wrong.map((v) => boxSvg(v, b.shown, u)));
-    const isCube = b.dims.every((d) => d === 1);
-    // net scale: fit the flat pattern in about 340px wide
-    const netW = Math.max(...b.rects.map((r) => r.x + r.w)) - Math.min(...b.rects.map((r) => r.x));
-    const ns = Math.min(44, 340 / netW);
-    // Opposite pairs: faces whose outward normals point in opposite directions.
-    const pairs = [];
-    b.faces.forEach((f, i) => b.faces.forEach((g, j) => { if (i < j && vk(f.N) === vk(neg(g.N))) pairs.push([f.pid, g.pid]); }));
-    const explain = `<p>Opposite faces, never seen together:</p>` +
-      `<div class="pairs">${pairs.map(([p, q]) => `<span>${icon(p)}<i>opposite</i>${icon(q)}</span>`).join('')}</div>` +
-      `<p class="tip">In a straight row of faces, every other one is opposite.${isCube ? '' : ' Match face sizes too.'}</p>`;
+    const items = U.shuffle([b.right].concat(b.wrong));
+    const explain = '<p>Same number, same face.</p>' +
+      `<div class="split"><div class="solo">${S.netSvg(b.net.pos, b.shade, 300, 240, true)}</div>` +
+      `<div class="solo sm">${S.solidSvg(b.right.view, b.shade, 170, true)}</div></div>` +
+      `<p class="tip">${TIP[b.kind]}${b.stretched ? ' One figure has the wrong proportions.' : ''}</p>`;
     return {
-      prompt: isCube ? 'Which cube does this pattern make?' : 'Which box does this pattern make?',
-      figure: `<div class="solo">${netSvg(b.rects, b.faces, ns)}</div>`,
-      choices, answer, explain, kind: 'fig',
-      meta: { net: b.net, faces: b.faces, view: b.view, wrong: b.wrong }, // used by tests
+      prompt: 'Which figure does this pattern fold into?',
+      figure: `<div class="solo">${S.netSvg(b.net.pos, b.shade, 340, 300, false)}</div>`,
+      choices: items.map((c) => S.solidSvg(c.view, c.shade, 118, false)),
+      answer: items.indexOf(b.right),
+      explain, kind: 'fig',
+      // used by tests: the solid, its shading, the net, and what each choice shows
+      meta: {
+        solid: b.solid, shade: b.shade, net: b.net,
+        shown: items.map((c) => ({ V: c.view.V, F: c.solid.F, shade: c.shade, d: c.view.d })),
+      },
     };
   };
 })(window.PAT);
