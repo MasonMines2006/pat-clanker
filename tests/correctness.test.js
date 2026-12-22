@@ -119,6 +119,7 @@ for (const d of DIFFS) for (let r = 0; r < RUNS; r++) {
   const N = q.meta.obj.X;
   const all = new Set(silhouettes(q.meta.obj).flatMap((s) => turns(s, N)));
   assert.ok(all.has(turns(maskPts(q.meta.correct), N)[0]), 'keyhole answer is not a silhouette');
+  assert.strictEqual(q.choices.length, 1 + q.meta.wrong.length, 'a keyhole choice is not being checked');
   for (const w of q.meta.wrong) for (const t of turns(maskPts(w), N)) assert.ok(!all.has(t), 'a wrong keyhole also fits');
   assert.ok(q.meta.obj.connected(), 'keyhole object is in pieces');
   if (q.meta.obj.hasSlope()) slopedKeyholes++;
@@ -201,9 +202,34 @@ function opposites(cells) {
   const opp = { D: 'U', U: 'D', E: 'W', W: 'E', N: 'S', S: 'N' };
   return { ground, isOpp: (i, j) => opp[ground[i]] === ground[j] };
 }
+// Can some turn of the folded cube show exactly this view? Tries all 24 turns (rotation matrices
+// with determinant +1). A printed pattern may look the same after a quarter or half turn (SYM).
+const ROTS24 = [];
+for (const p of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) for (let s = 0; s < 8; s++) {
+  const R = [0, 1, 2].map((i) => { const row = [0, 0, 0]; row[p[i]] = s & (1 << i) ? -1 : 1; return row; });
+  const det = R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
+  if (det === 1) ROTS24.push(R);
+}
+const SYM = { blank: 4, solid: 4, gray: 4, dot: 4, ring: 4, cross: 4, plus: 4, stripe: 2, diag: 2, tri: 1, corner: 1, arrow: 1, half: 1 };
+const mulV = (R, a) => R.map((row) => row[0] * a[0] + row[1] * a[1] + row[2] * a[2]);
+const crossV = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function samePrint(pid, N, Ua, Ub) { // same pattern direction, allowing the pattern's own symmetry
+  assert.ok(SYM[pid] !== undefined, 'test does not know pattern ' + pid);
+  let u = Ua;
+  for (let k = 0; k < 4; k++) { if (k % (4 / SYM[pid]) === 0 && u.join() === Ub.join()) return true; u = crossV(N, u); }
+  return false;
+}
+const cubeShows = (faces, view) => ROTS24.some((R) => view.every((v) => {
+  const g = faces.find((f) => mulV(R, f.N).join() === v.N.join());
+  return g && g.pid === v.pid && samePrint(v.pid, v.N, mulV(R, g.U), v.U);
+}));
+
 for (const d of DIFFS) for (let r = 0; r < RUNS; r++) {
   const q = P.gen.fold(d);
   const { net, faces, view } = q.meta;
+  // the right cube is some turn of the folded net; no wrong cube is (or it would be right too)
+  assert.ok(cubeShows(faces, view), 'right cube cannot be made from the pattern');
+  for (const w of q.meta.wrong) assert.ok(!cubeShows(faces, w), 'a wrong cube is just the right one turned');
   const o = opposites(net.cells);
   assert.strictEqual(new Set(o.ground).size, 6, 'net does not fold into a cube');
   // the app's opposite pairs must agree with the rolling method

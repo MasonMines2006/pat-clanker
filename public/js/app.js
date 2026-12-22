@@ -23,6 +23,7 @@
   const LOOK_KEY = 'patpractice.look';
   // Colour schemes. sw = the three swatch colours shown on the picker button.
   const SCHEMES = [
+    { id: 'exam', name: 'Exam', sw: ['#ffffff', '#e9e9e9', '#000000'] }, // plain black on white, like the test
     { id: 'concrete', name: 'Concrete', sw: ['#ffffff', '#d8d8d4', '#ffe600'] },
     { id: 'blueprint', name: 'Blueprint', sw: ['#f2f6fb', '#0b2545', '#ffb020'] },
     { id: 'sunset', name: 'Sunset', sw: ['#fff8f2', '#f6d8c4', '#ff6b5b'] },
@@ -42,7 +43,8 @@
   const root = document.documentElement;
   const hostTheme = root.dataset.theme; // a host page (like Claude) may set this; "Auto" gives it back
   function loadLook() {
-    try { return { scheme: 'concrete', mode: 'auto', ...JSON.parse(localStorage.getItem(LOOK_KEY)) }; } catch (e) { return { scheme: 'concrete', mode: 'auto' }; }
+    // New visitors start on the Exam look; a saved choice wins.
+    try { return { scheme: 'exam', mode: 'auto', ...JSON.parse(localStorage.getItem(LOOK_KEY)) }; } catch (e) { return { scheme: 'exam', mode: 'auto' }; }
   }
   let look = loadLook();
   function applyLook() {
@@ -200,7 +202,7 @@
     const lookTab = `
     <div class="controls">
       <div class="ctl"><span>Colors</span><div class="swatches" role="group" aria-label="Color scheme">${SCHEMES.map((c) => `<button class="sw${look.scheme === c.id ? ' on' : ''}" data-scheme="${c.id}" id="s-${c.id}" aria-pressed="${look.scheme === c.id}"><i>${c.sw.map((x) => `<b style="background:${x}"></b>`).join('')}</i>${c.name}</button>`).join('')}</div></div>
-      <label class="ctl" for="mode"><span>Mode</span><select id="mode">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<option value="${v}"${look.mode === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${look.scheme === 'exam' ? '' : `<label class="ctl" for="mode"><span>Mode</span><select id="mode">${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => `<option value="${v}"${look.mode === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}
     </div>`;
     const panel = tab === 'progress' ? progress : tab === 'look' ? lookTab : practice;
     return `

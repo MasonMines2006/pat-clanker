@@ -72,20 +72,19 @@
     // On medium/hard the openings are shown turned or flipped, so you must rotate them mentally.
     const orient = (g) => (diff === 'easy' ? g : U.pick(U.gridTransforms(g)));
     const s = 15;
-    // Medium/hard: one wrong opening is the RIGHT shape drawn a little too big, small or stretched.
-    const near = diff === 'easy' ? 0 : diff === 'medium' ? 1 : 2;
-    const amt = diff === 'hard' ? 0.1 : 0.16;
-    const SCALES = [[1 + amt, 1 + amt], [1 - amt, 1 - amt], [1 + amt, 1], [1, 1 + amt], [1 - amt, 1], [1, 1 - amt]];
-    const scaled = U.shuffle(SCALES).slice(0, near).map((sc) => U.gridSvg(orient(b.correct), s, '', sc));
-    const others = b.wrong.slice(0, 4 - near).map((g) => U.gridSvg(orient(g), s));
-    const { choices, answer } = U.choices(U.gridSvg(orient(b.correct), s), scaled.concat(others));
+    // Every wrong opening is a different shape: build() checks that none matches any outline of the
+    // object, or another wrong opening, in any turn or flip. So no choice is just the answer turned.
+    // (The exam's "right shape, wrong size" trap needs openings drawn at the object's scale, which
+    // ours aren't, so a resized copy would look like the answer rotated. It's left out.)
+    const others = b.wrong.map((g) => U.gridSvg(orient(g), s));
+    const { choices, answer } = U.choices(U.gridSvg(orient(b.correct), s), others);
     const explain = `<p>It fits through its <b>${LABEL[b.which]}</b>.</p>` +
       `<div class="views">${['front', 'side', 'top'].map((k) => `<figure class="${k === b.which ? 'on' : ''}">${U.gridSvg(b.views[k], 11)}<figcaption>${k}</figcaption></figure>`).join('')}</div>`;
     return {
       prompt: 'Which opening fits the object? It can be turned.',
       figure: `<div class="solo">${U.isoSvg(b.obj, { mode: 'merged', unit: 30 })}</div>`,
       choices, answer, explain, kind: 'fig',
-      meta: { obj: b.obj, correct: b.correct, wrong: b.wrong.slice(0, 4 - (diff === 'easy' ? 0 : diff === 'medium' ? 1 : 2)) }, // used by tests
+      meta: { obj: b.obj, correct: b.correct, wrong: b.wrong }, // used by tests
     };
   };
 })(window.PAT);

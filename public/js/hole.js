@@ -188,20 +188,6 @@
     b += layers.map((ly) => `<polygon class="${ly.flip ? 'flap' : 'sheet'}" points="${U.pts(ly.poly.map(T))}"/>`).join('');
     return b;
   }
-  // Curved arrow from the middle of the flap to where it lands.
-  function arrow(prevLayers, L, mv) {
-    let best = null, bestA = 0;
-    for (const ly of prevLayers) { const m = clip(ly.poly, L, -mv); const a = area(m); if (a > bestA) { bestA = a; best = m; } }
-    if (!best) return '';
-    const A = T(centroid(best)), B = T(reflect(L, centroid(best)));
-    const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, dx = B[0] - A[0], dy = B[1] - A[1];
-    const len = Math.hypot(dx, dy) || 1;
-    const C = [mx - (dy / len) * len * 0.3, my + (dx / len) * len * 0.3];
-    const tx = B[0] - C[0], ty = B[1] - C[1], tl = Math.hypot(tx, ty) || 1;
-    const ux = tx / tl, uy = ty / tl, h = 7;
-    const head = [B, [B[0] - ux * h - uy * h * 0.6, B[1] - uy * h + ux * h * 0.6], [B[0] - ux * h + uy * h * 0.6, B[1] - uy * h - ux * h * 0.6]];
-    return `<path class="arr" d="M${U.r2(A[0])} ${U.r2(A[1])}Q${U.r2(C[0])} ${U.r2(C[1])} ${U.r2(B[0])} ${U.r2(B[1])}"/><polygon class="arrh" points="${U.pts(head)}"/>`;
-  }
   const dots = (points) => points.map((p) => { const [x, y] = T(p); return `<circle class="punch" cx="${x}" cy="${y}" r="${S * 0.2}"/>`; }).join('');
   function gridChoice(cells) {
     const s = 20, m = 6, n = SZ * s + 2 * m;
@@ -220,7 +206,8 @@
     const n = b.lines.length;
     const panels = [];
     for (let k = 1; k <= n; k++) {
-      const body = paper(b.states[k], b.states[k - 1]) + arrow(b.states[k - 1], b.lines[k - 1], b.movers[k - 1]) + (k === n ? dots(b.punches) : '');
+      // Like the exam: the folded paper in solid lines, where it was in dashed lines, no arrows.
+      const body = paper(b.states[k], b.states[k - 1]) + (k === n ? dots(b.punches) : '');
       panels.push(U.svg([0, 0, BOX, BOX], body, 'fold'));
     }
     const { choices, answer } = U.choices(gridChoice(b.holes), wrong.map(gridChoice));
